@@ -442,8 +442,12 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
             return
 
     all_gaps = []
-    for m in primary_markers:
+    for m in all_markers:
         for g in get_gaps(track_data[m]['e']):
+            if g.get('start') == 0:
+                continue
+            if g.get('end') == total_frames - 1:
+                continue
             all_gaps.append({'marker': m, 'start': g['start'], 'end': g['end'], 'length': g['length']})
 
     while all_gaps:
@@ -453,6 +457,7 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
 
         # 1. Blended Distance-Weighted Rigid Body Fill
         for gap in all_gaps:
+            # gap = all_gaps[0]
             if progress_made:
                 unfilled_gaps.append(gap)
                 continue
@@ -462,19 +467,6 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
 
             valid_donors = [d for d in m_donors_primary if
                             all(track_data[d]['e'][i] for i in range(gap['start'], gap['end'] + 1 ))]
-
-            valid_donors = []
-            for d in m_donors_primary:
-                is_valid = True  # Assume the donor is valid until proven otherwise
-                # Check every frame in the gap
-                for i in range(gap['start'], gap['end'] + 1):
-                    if not track_data[d]['e'][i]:
-                        is_valid = False
-                        break  # Stop checking this donor as soon as one frame fails (mimics all())
-                # If the flag survived the loop, add the donor
-                if is_valid:
-                    valid_donors.append(d)
-
 
             if len(valid_donors) < 3:
                 valid_emergency = [d for d in emergency_markers if
@@ -535,17 +527,13 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
 
     # 3. Spline Cleanup Pass
     print(f"  > Running final Spline pass for {cluster_name}...")
+    unfilled_gaps = list()
     for gap in all_gaps:
         m = gap.get('marker')
-        if gap['length'] <= 5:
-            apply_spline_fill(track_data[m], gap)
-        else:
-            if gap.get('start') == 0:
-                continue
-            hu = 5
+        apply_spline_fill(track_data[m], gap)
 
     print(f"  > Pushing {cluster_name} back to Nexus...")
-    for m in primary_markers:
+    for m in all_markers:
         vicon.SetTrajectory(subject, m,
                             [float(v) for v in track_data[m]['x']],
                             [float(v) for v in track_data[m]['y']],

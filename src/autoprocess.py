@@ -9,16 +9,20 @@ from viconnexusapi import ViconNexus
 vicon = ViconNexus.ViconNexus()
 
 # Option 2: Forward slashes everywhere (Windows Python understands this perfectly)
-successful = 'baio:Cleaned&ModelledV2.01'
+successful = 'baio:Cleaned&ModelledV2.011'
 timeout_ms = 60000
+
+subject2process = [
+    'SC 363280 T2', 'SD 364038 T2',
+    'SD 392637 T2', 'TW 371240 Revision T2'
+]
 
 for subject_path in Path('C:/vicontest/SSCData').iterdir():
 
     if not subject_path.is_dir():
         continue
 
-    if str(subject_path.name) not in ['JV 368303 T2', 'KD 087108 T2', 'KO 356779 T2', 'LB 368624 T2',
-                                  'LH 370790 T2', 'MB 360840 T2 Retest', 'MC 367232 T2', 'KM 354905']:
+    if str(subject_path.name) not in subject2process:
         continue
     # get all files
     files = [x for x in subject_path.glob('*/*.x1d')]

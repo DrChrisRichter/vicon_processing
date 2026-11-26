@@ -2,6 +2,13 @@
 import numpy as np
 from viconnexusapi import ViconNexus
 
+MARKERS = [
+    'C7', 'T10', 'CLAV', 'STRN', 'LSHO', 'RSHO',
+    'LASI', 'RASI', 'LPSI', 'RPSI', 'LPEL', 'RPEL',
+    'LTHIA', 'LTHI', 'LKNE', 'LTIBA', 'LTIB', 'LANK', 'LHEE', 'LTOE',
+    'RTHIA', 'RTHI', 'RKNE', 'RTIBA', 'RTIB', 'RANK', 'RHEE', 'RTOE',
+]
+
 # ---------------------------------------------------------
 # Refactored Cropping Function
 # ---------------------------------------------------------
@@ -21,15 +28,18 @@ def crop_trial_by_marker_completeness(frame_buffer=3):
 
     subject = subjects[0]
 
-    (_, _, z), e = vicon.GetModelOutput(subject, "CentreOfMass")
+    start_frame, end_frame = 0, np.inf
+    for marker in MARKERS:
+        _, _, _, e = vicon.GetTrajectory(subject, marker)
+        # Determine start and end boundaries with safety buffer
+        raw_start = int(np.where(e)[0][0] + 1)
+        raw_end = int(np.where(e)[0][-1] - 1)
+        if raw_start > start_frame:
+            start_frame = raw_start
+        if raw_end < end_frame:
+            end_frame = raw_end
 
-    # Determine start and end boundaries with safety buffer
-    raw_start = int(np.where(e)[0][0] + 1)
-    raw_end = int(np.where(e)[0][-1] - 1)
-
-    crop_start = min(raw_start, raw_end)
-    crop_end = max(raw_end, crop_start)
-
+    '''
     # 1. Create a master list of every event name your lab might EVER use.
     try:
         t0 = vicon.GetEvents(subject, 'General', 'Start')[0][0]
@@ -43,13 +53,14 @@ def crop_trial_by_marker_completeness(frame_buffer=3):
         crop_end = int(min(tn, crop_end))
     except IndexError:
         pass
+    '''
 
     print(f"Auto-Crop Range Detected:")
-    print(f"  > Raw Valid Window: Frame {raw_start} to {raw_end}")
+    print(f"  > Raw Valid Window: Frame {start_frame} to {end_frame}")
 
     # Apply Region of Interest to Nexus
     try:
-        vicon.SetTrialRegionOfInterest(crop_start, crop_end)
+        vicon.SetTrialRegionOfInterest(start_frame, end_frame)
         print("Trial successfully cropped in Nexus.")
     except Exception as e:
         print(f"Error applying trial range in Nexus: {e}")

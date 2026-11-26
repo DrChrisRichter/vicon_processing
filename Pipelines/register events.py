@@ -72,21 +72,10 @@ def register_squat_events(vicon, subject, rep_duration: float=1):
     print("--- Registering Multi-Rep Squat Events ---")
 
     # 1. Extract Center of Mass Z-trajectory (or Pelvis / LASI proxy if COM output not modeled)
-    try:
-        # Attempt to pull modeled Center of Mass trajectory
-        (_, _, z), e = vicon.GetModelOutput(subject, "CentreOfMass")
-        com_z = np.array(z)
-    except ValueError:
-        # Fallback to Pelvis marker (LASI) if CenterOfMass is not present
-        try:
-            (_, _, z1), _, z2, e = vicon.GetTrajectory(subject, "RASI")
-            (_, _, z3), e = vicon.GetTrajectory(subject, "LPSI")
-            (_, _, z4), e = vicon.GetTrajectory(subject, "RPSI")
-            com_z = np.mean([z1, z2, z3, z4], axis=0)
-            print("  > Using pelvis marker trajectory as Center of Mass proxy.")
-        except Exception as err:
-            print(f"Error: Unable to extract COM or Pelvis Z-trajectory: {err}")
-            return False
+    # Attempt to pull modeled Center of Mass trajectory
+    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_GCM")
+    _, _, _, _, _, z, _, _, _ = positions_xyz
+    com_z = np.array(z)
 
     if com_z is None or len(com_z) == 0:
         print("Error: Empty Z-trajectory array.")
@@ -218,8 +207,10 @@ def register_decel_events(vicon, subject, threshold_N=20.0):
     impact = np.where(fz_signal[:ref_frame] < threshold_N)[0][-1]
     toe_off = np.where(fz_signal[ref_frame:] < threshold_N)[0][0] + ref_frame
 
-    com, e = vicon.GetModelOutput(subject, "CentreOfMass")
-    com = np.array(com[1])
+    # Attempt to pull modeled Center of Mass trajectory
+    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_GCM")
+    _, _, _, _, _, z, _, _, _ = positions_xyz
+    com = np.array(z)
     com[com==0] = np.nan
     pushoff = np.nanargmax(com)
 
