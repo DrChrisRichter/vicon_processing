@@ -4,18 +4,18 @@ from viconnexusapi import ViconNexus
 # ---------------------------------------------------------
 # Helper Functions
 # ---------------------------------------------------------
-def _get_trajectory(vicon, subject, target_names):
+def _get_trajectory(vicon, subject, name):
     """Pulls the first matching trajectory from Nexus, masking missing frames as NaN."""
-    for name in target_names:
-        try:
-            x, y, z, e = vicon.GetTrajectory(subject, name)
-            arr = np.column_stack((x, y, z))
-            exists = np.array(e, dtype=bool)
-            arr[~exists] = np.nan
-            return arr, exists
-        except Exception:
-            continue
-    return None, None
+    if 'HJC' in name or 'KJC' in name:
+        (x, y, z), e = vicon.GetModelOutput(subject, name)
+    else:
+        x, y, z, e = vicon.GetTrajectory(subject, name)
+
+    arr = np.column_stack((x, y, z))
+    exists = np.array(e, dtype=bool)
+    arr[~exists] = np.nan
+    return arr, exists
+
 
 def _rotate_points_around_axis(points, origin, axis_unit, angle_deg):
     """
@@ -32,14 +32,16 @@ def _rotate_points_around_axis(points, origin, axis_unit, angle_deg):
     v_rot = v * cos_t + cross_uv * sin_t + axis_unit * dot_uv * (1.0 - cos_t)
     return origin + v_rot
 
-def _push_trajectory(vicon, subject, marker_name, arr, exists_mask):
+def _push_trajectory(vicon, subject, marker_name, arr, exists_mask, modelled=False):
     """Cleans NaNs and pushes a 3D trajectory back into Vicon Nexus."""
     valid_mask = exists_mask & ~np.isnan(arr[:, 0])
     x_out = np.where(valid_mask, arr[:, 0], 0.0)
     y_out = np.where(valid_mask, arr[:, 1], 0.0)
     z_out = np.where(valid_mask, arr[:, 2], 0.0)
 
-    vicon.SetTrajectory(
+    fct = vicon.SetModelOutput if modelled else vicon.SetTrajectory
+
+    fct(
         subject,
         marker_name,
         [float(v) for v in x_out],
@@ -71,24 +73,17 @@ def rotate_thigh_marker_sdk(side='L', correction_deg=0.0):
     backup_name = f"{thi_name}_orig"
 
     # 1. Load Hip, Knee, and Thigh Wand trajectories from the Static trial
-    hip, _ = _get_trajectory(vicon, subject, [f"{prefix}Hip", f"{prefix}HJC"])
-    knee, _ = _get_trajectory(vicon, subject, [f"{prefix}Knee", f"{prefix}KJC"])
-    thi, thi_exists = _get_trajectory(vicon, subject, [thi_name])
+    hip, _ = _get_trajectory(vicon, subject, f"{prefix}HJC")
+    knee, _ = _get_trajectory(vicon, subject, f"{prefix}KJC")
+    thi, thi_exists = _get_trajectory(vicon, subject, thi_name)
 
     if any(x is None for x in [hip, knee, thi]):
         print(f"Error: Missing {prefix}HJC, {prefix}KJC, or {thi_name}. Run CGM2 Calibration once first.")
         return
 
     # 2. Save backup of original marker (only if backup does not already exist)
-    existing_backup, _ = _get_trajectory(vicon, subject, [backup_name])
-    if existing_backup is None:
-        try:
-            vicon.CreateModeledMarker(subject, backup_name)
-        except Exception:
-            pass
-        _push_trajectory(vicon, subject, backup_name, thi, thi_exists)
-        print(f"Saved original marker backup as Modeled Marker: {backup_name}")
-    else:
+    existing_backup, _ = _get_trajectory(vicon, subject, backup_name)
+    if len(existing_backup) != 0:
         print(f"Backup '{backup_name}' already exists. Keeping original backup untouched.")
 
     # 3. Compute the Hip-to-Knee unit axis vector for each frame
@@ -100,6 +95,7 @@ def rotate_thigh_marker_sdk(side='L', correction_deg=0.0):
     thi_rotated = _rotate_points_around_axis(thi, hip, axis_unit, correction_deg)
 
     # 5. Push rotated trajectory to the active THI marker
+    _push_trajectory(vicon, subject, backup_name, thi, thi_exists, modelled=True)
     _push_trajectory(vicon, subject, thi_name, thi_rotated, thi_exists)
 
     print(f"Rotated {thi_name} by {correction_deg:+.2f}° around the {prefix}Hip-{prefix}Knee axis.")
@@ -109,4 +105,6 @@ def rotate_thigh_marker_sdk(side='L', correction_deg=0.0):
 # Execution Entry Point
 # ---------------------------------------------------------
 if __name__ == "__main__":
-    rotate_thigh_marker_sdk(side='L', correction_deg=-8.5)
+
+    rotate_thigh_marker_sdk(side='L', correction_deg=-20.7434740400599362)
+    rotate_thigh_marker_sdk(side='R', correction_deg=40.22955653794369)
