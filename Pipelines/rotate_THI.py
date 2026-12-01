@@ -50,6 +50,27 @@ def _push_trajectory(vicon, subject, marker_name, arr, exists_mask, modelled=Fal
         [bool(v) for v in valid_mask]
     )
 
+def _save_as_model_output(vicon, subject, output_name, arr, exists_mask, group='Custom'):
+    """Saves a 3D trajectory as a Model Output in Vicon Nexus."""
+    valid_mask = exists_mask & ~np.isnan(arr[:, 0])
+    x_out = [float(v) for v in np.where(valid_mask, arr[:, 0], 0.0)]
+    y_out = [float(v) for v in np.where(valid_mask, arr[:, 1], 0.0)]
+    z_out = [float(v) for v in np.where(valid_mask, arr[:, 2], 0.0)]
+
+    vicon.CreateModelOutput(
+        subject,
+        output_name,
+        group,
+        ['X', 'Y', 'Z'],
+        ['Length', 'Length', 'Length']
+    )
+    vicon.SetModelOutput(
+        subject,
+        output_name,
+        [x_out, y_out, z_out],
+        [bool(v) for v in valid_mask]
+    )
+
 # ---------------------------------------------------------
 # Main Static Trial Correction Function
 # ---------------------------------------------------------
