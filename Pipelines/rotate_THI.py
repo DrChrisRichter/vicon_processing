@@ -184,19 +184,8 @@ def rotate_shank_marker_sdk(side='L', correction_deg=0.0):
 # ---------------------------------------------------------
 if __name__ == "__main__":
 
-    shank_rotation = True
     left_rotation = 7.9 # need to be inverted
     right_rotation = -1.8
 
-    if not shank_rotation:
-
-        rotate_thigh_marker_sdk(side='L', correction_deg= left_rotation) # need to be inverted
-        rotate_thigh_marker_sdk(side='R', correction_deg= right_rotation)
-
-    else:
-
-        rotate_shank_marker_sdk(side='L', correction_deg= -left_rotation * .5)  # need to be inverted
-        rotate_shank_marker_sdk(side='R', correction_deg= -right_rotation * .5)
-
-        rotate_thigh_marker_sdk(side='L', correction_deg= left_rotation * .5)  # need to be inverted
-        rotate_thigh_marker_sdk(side='R', correction_deg= right_rotation * .5)
+    rotate_thigh_marker_sdk(side='L', correction_deg= left_rotation) # need to be inverted
+    rotate_thigh_marker_sdk(side='R', correction_deg= right_rotation)
