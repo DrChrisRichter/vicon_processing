@@ -45,15 +45,11 @@ def transform_fp_to_mocap_frame(vicon, fp_frame, fp_rate):
         return None
 
     mocap_rate = vicon.GetFrameRate()
-
-    try:
-        for dev_id in vicon.GetDeviceIDs():
-            name, dev_type, rate, _, _, _ = vicon.GetDeviceDetails(dev_id)
-            if "Force" in dev_type or "Plate" in name:
-                fp_rate = rate
-                break
-    except Exception:
-        pass
+    for dev_id in vicon.GetDeviceIDs():
+        name, dev_type, rate, _, _, _ = vicon.GetDeviceDetails(dev_id)
+        if "Force" in dev_type or "Plate" in name:
+            fp_rate = rate
+            break
 
     ratio = fp_rate / mocap_rate
     return int(round(fp_frame / ratio))
@@ -73,7 +69,7 @@ def register_squat_events(vicon, subject, rep_duration: float=1):
 
     # 1. Extract Center of Mass Z-trajectory (or Pelvis / LASI proxy if COM output not modeled)
     # Attempt to pull modeled Center of Mass trajectory
-    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_GCM")
+    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_CGM")
     _, _, _, _, _, z, _, _, _ = positions_xyz
     com_z = np.array(z)
 
@@ -194,7 +190,7 @@ def register_dj_events(vicon, subject, threshold_N=20.0):
 def register_decel_events(vicon, subject, threshold_N=20.0):
     """Detects and registers Drop Jump (DJ) contact and flight phases."""
 
-    print("--- Registering Drop Jump Events ---")
+    print("--- Registering Decel Events ---")
     fz_signal, fps = get_resultant_fz(vicon)
 
     # Ground contacts (> threshold_N)
@@ -208,7 +204,7 @@ def register_decel_events(vicon, subject, threshold_N=20.0):
     toe_off = np.where(fz_signal[ref_frame:] < threshold_N)[0][0] + ref_frame
 
     # Attempt to pull modeled Center of Mass trajectory
-    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_GCM")
+    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_CGM")
     _, _, _, _, _, z, _, _, _ = positions_xyz
     com = np.array(z)
     com[com==0] = np.nan
@@ -230,7 +226,7 @@ def register_decel_events(vicon, subject, threshold_N=20.0):
 def register_cut_events(vicon, subject, threshold_N=20.0):
     """Detects and registers Drop Jump (DJ) contact and flight phases."""
 
-    print("--- Registering Drop Jump Events ---")
+    print("--- Registering Cut Events ---")
     fz_signal, fps = get_resultant_fz(vicon)
 
     # Ground contacts (> threshold_N)
@@ -251,6 +247,57 @@ def register_cut_events(vicon, subject, threshold_N=20.0):
     }
 
     _write_events_to_nexus(vicon, subject, mocap_events)
+    return True
+
+def register_walk_events(vicon, subject, threshold_N=20.0):
+    """Detects and registers Drop Jump (DJ) contact and flight phases."""
+
+    print("--- Registering Walk Events ---")
+    positions_xyz, e_com = vicon.GetModelOutput(subject, "CentreOfMass")
+    x_pos, y_pos, _ = positions_xyz
+    vx, vy = np.gradient(x_pos), np.gradient(y_pos)
+    speed = np.hypot(vx, vy)
+
+    first_frame = np.where(speed > 1.5)[0][0]
+    last_frame = np.where(speed > 1.5)[0][-1]
+
+    markers = vicon.GetMarkerNames(subject)
+    do_not_use_start, do_not_use_end = np.inf, -1
+    for m in markers:
+        if m in ['LMM','RMM'] or '*' in m:
+            continue
+        # get marker
+        _, _, _, e = vicon.GetTrajectory(subject, m)
+        ff = np.where(np.array(e[first_frame:]) == False)[0][0] + first_frame
+        if ff < do_not_use_start:
+            do_not_use_start = ff
+        lf = np.where(np.array(e) == False)[0][-1] + 10
+        if lf > do_not_use_end:
+            do_not_use_end = lf
+
+    mocap_events = {
+        1: {
+            'start': first_frame,
+            'end': last_frame,
+            'others': {
+                'toe_off': do_not_use_start,
+                'impact': do_not_use_end,
+            }
+        }
+    }
+    _write_events_to_nexus(vicon, subject, mocap_events)
+
+    # fill gaps to allow fitting of gcm
+    first_good_frame = np.where(np.array(e_com))[0][0]
+    for m in markers:
+        # get marker
+        x, y, z, e = vicon.GetTrajectory(subject, m)
+        x[do_not_use_start:do_not_use_end] = [x[first_good_frame]] * (do_not_use_end - do_not_use_start)
+        y[do_not_use_start:do_not_use_end] = [y[first_good_frame]] * (do_not_use_end - do_not_use_start)
+        z[do_not_use_start:do_not_use_end] = [z[first_good_frame]] * (do_not_use_end - do_not_use_start)
+        e[do_not_use_start:do_not_use_end] = [e[first_good_frame]] * (do_not_use_end - do_not_use_start)
+        vicon.SetTrajectory(subject, m, x, y, z, e)
+
     return True
 
 # ---------------------------------------------------------
@@ -297,3 +344,5 @@ if __name__ == "__main__":
             register_decel_events(vicon, subject)
         elif 'CUT' in file_name.upper():
             register_cut_events(vicon, subject)
+        elif 'WALK' in file_name.upper():
+            register_walk_events(vicon, subject)

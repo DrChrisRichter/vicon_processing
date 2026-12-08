@@ -529,8 +529,11 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
     print(f"  > Running final Spline pass for {cluster_name}...")
     unfilled_gaps = list()
     for gap in all_gaps:
-        m = gap.get('marker')
-        apply_spline_fill(track_data[m], gap)
+        if gap.get('length') < 25:
+            m = gap.get('marker')
+            apply_spline_fill(track_data[m], gap)
+        else:
+            unfilled_gaps.append(gap)
 
     print(f"  > Pushing {cluster_name} back to Nexus...")
     for m in all_markers:
@@ -539,6 +542,10 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
                             [float(v) for v in track_data[m]['y']],
                             [float(v) for v in track_data[m]['z']],
                             [bool(v) for v in track_data[m]['e']])
+
+    if len(unfilled_gaps) > 0:
+        return False
+    return True
 
 
 # ---------------------------------------------------------

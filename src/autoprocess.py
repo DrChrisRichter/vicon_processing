@@ -9,120 +9,131 @@ from viconnexusapi import ViconNexus
 vicon = ViconNexus.ViconNexus()
 
 # Option 2: Forward slashes everywhere (Windows Python understands this perfectly)
-successful = 'baio:Cleaned&ModelledV2.011'
-timeout_ms = 60000
+SUCCESS_KEY = 'baio:ProcessedV2.012'
+TIMEOUT = 600000
+MACRO_PATH = ""
 
-subject2process = [
-    'SC 363280 T2', 'SD 364038 T2',
-    'SD 392637 T2', 'TW 371240 Revision T2'
-]
+def process_static(session_path):
 
-for subject_path in Path('C:/vicontest/SSCData').iterdir():
-
-    if not subject_path.is_dir():
-        continue
-
-    if str(subject_path.name) not in subject2process:
-        continue
-    # get all files
-    files = [x for x in subject_path.glob('*/*.x1d')]
-    # check for static
     try:
         static_path = [
-            x for x in files
+            x for x in session_path.iterdir()
             if 'static' in x.name.lower()
                and 'pose' not in x.name.lower()
-               and x.with_suffix('.c3d').exists()
+               and x.name.endswith('.x1d')
         ][-1]
     except IndexError:
         print(f'{subject_path}: No static data')
-        continue
-    tasks_path = [x for x in files if 'static' not in x.name.lower()]
-    for file in tasks_path:
+        return False
 
-        if file.with_suffix('').name.startswith('._'):
-            continue
+    # model static file
+    print(f"{static_path.with_suffix('')} > Running static pipeline...")
+    # check enf if force plate are activated
+    enf_file = sorted(list(static_path.parent.glob(f"{static_path.with_suffix('').name}*.enf")))[-1]
+    enf_data = enf_reader.read_enf(enf_file.as_posix())
+    if 'NOTES' in enf_data['TRIAL_INFO']:
+        if enf_data['TRIAL_INFO']['NOTES'] != SUCCESS_KEY:
+            return True
 
-        # check enf if force plate are activated
-        enf_file = sorted(list(file.parent.glob(f"{file.with_suffix('').name}*.enf")))[-1]
-        enf_data = enf_reader.read_enf(enf_file.as_posix())
+    vicon.OpenTrial(str(static_path.with_suffix('')), TIMEOUT)
+    time.sleep(2)
+    vicon.RunPipeline('baio_Static', "", TIMEOUT)
+    time.sleep(2)
+    vicon.CloseTrial(TIMEOUT)
+    time.sleep(2)
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY
+    enf_reader.write_enf(enf_data, enf_file.as_posix())
 
-        if 'NOTES' in enf_data['TRIAL_INFO']:
-            if enf_data['TRIAL_INFO']['NOTES'] == successful:
-                continue
-            elif enf_data['TRIAL_INFO']['NOTES'] in ['STATUS:ModelFile', 'STATUS:OK']:
-                continue
-            elif enf_data['TRIAL_INFO']['NOTES'] == '':
-                pass
-            elif 'STATUS:Check' in enf_data['TRIAL_INFO']['NOTES']:
-                pass
-            else:
-                hu = 5
+    return True
 
-        if 'DESCRIPTION' in enf_data['TRIAL_INFO']:
-            if enf_data['TRIAL_INFO']['DESCRIPTION'] == successful:
-                continue
-            elif enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS']:
-                continue
-            elif 'PC' in enf_data['TRIAL_INFO']['DESCRIPTION']:
-                continue
+def process_trial(file_path):
 
-        if 'FP1' not in enf_data['TRIAL_INFO'] or 'FP2' not in enf_data['TRIAL_INFO']:
+    # check enf if force plate are activated
+    enf_file = sorted(list(file_path.parent.glob(f"{file_path.with_suffix('').name}*.enf")))[-1]
+    enf_data = enf_reader.read_enf(enf_file.as_posix())
+    # check if file should be processed
+    if 'NOTES' in enf_data['TRIAL_INFO']:
+        if enf_data['TRIAL_INFO']['NOTES'] == SUCCESS_KEY:
+            return True
+    # check if c3d sould be labeled invalid
+    if 'DESCRIPTION' in enf_data['TRIAL_INFO']:
+        if enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS']:
+            return True
+        elif 'PC' in enf_data['TRIAL_INFO']['DESCRIPTION']:
+            return True
+    # set FPs
+    if 'FP1' not in enf_data['TRIAL_INFO'] or 'FP2' not in enf_data['TRIAL_INFO']:
+        enf_data['TRIAL_INFO']['FP1'] = 'Auto'
+        enf_data['TRIAL_INFO']['FP2'] = 'Auto'
+        enf_reader.write_enf(enf_data, enf_file.as_posix())
+    else:
+        if (enf_data['TRIAL_INFO']['FP1'] == 'Invalid' and
+                enf_data['TRIAL_INFO']['FP2'] == 'Invalid'):
             enf_data['TRIAL_INFO']['FP1'] = 'Auto'
             enf_data['TRIAL_INFO']['FP2'] = 'Auto'
             enf_reader.write_enf(enf_data, enf_file.as_posix())
-        else:
-            if (enf_data['TRIAL_INFO']['FP1'] == 'Invalid' and
-                    enf_data['TRIAL_INFO']['FP2'] == 'Invalid'):
-                enf_data['TRIAL_INFO']['FP1'] = 'Auto'
-                enf_data['TRIAL_INFO']['FP2'] = 'Auto'
-                enf_reader.write_enf(enf_data, enf_file.as_posix())
+    # Open the trial (Path, Timeout in milliseconds)
+    vicon.OpenTrial(str(file_path.with_suffix('')), TIMEOUT)
+    print(f"{file_path.with_suffix('')} > Running pipeline...")
+    # 4. Call RunPipeline with all three arguments
+    vicon.SetTrialRegionOfInterest(1, vicon.GetFrameCount() - 1)
+    time.sleep(2)
+    vicon.RunPipeline('baio_Reconstruct', MACRO_PATH, TIMEOUT)
+    time.sleep(2)
+    vicon.RunPipeline('baio_Label', MACRO_PATH, TIMEOUT)
+    time.sleep(2)
+    vicon.RunPipeline('baio_FillGaps', MACRO_PATH, TIMEOUT)
+    time.sleep(2)
+    vicon.RunPipeline('baio_FilterMdlSave', MACRO_PATH, TIMEOUT)
+    # update enf
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY
+    enf_reader.write_enf(enf_data, enf_file.as_posix())
+    # Pauses the script for 2 seconds
+    time.sleep(2)
+    # close file
+    vicon.CloseTrial(TIMEOUT)
+    # Pauses the script for 2 seconds
+    time.sleep(2)
+    return True
 
-        # 3. Open the trial (Path, Timeout in milliseconds)
-        vicon.OpenTrial(str(file.with_suffix('')), timeout_ms)
+def update_subject_enf(path, note=None):
+    enf_file = sorted(list(path.parent.glob(f"*.enf")))[-1]
+    enf_data = enf_reader.read_enf(enf_file.as_posix())
+    # update enf
+    enf_data['SUBJECT_INFO']['NOTES'] = note
+    enf_reader.write_enf(enf_data, enf_file.as_posix())
 
-        # 3. Run the pipeline (Name, Timeout in milliseconds)
-        pipeline_name = 'Reconstruct + Filter + Dynamic PiG'
-        print(f"{file.with_suffix('')} > Running pipeline...")
-        # 2. Pass an empty string for the MacroPath/MacroName
-        macro_path = ""
-        # 4. Call RunPipeline with all three arguments
-        vicon.SetTrialRegionOfInterest(1, vicon.GetFrameCount()-1)
-        time.sleep(2)
-        vicon.RunPipeline('baio_Reconstruct', macro_path, timeout_ms)
-        time.sleep(2)
-        vicon.RunPipeline('baio_Label', macro_path, timeout_ms)
-        time.sleep(2)
-        vicon.RunPipeline('baio_FillGaps', macro_path, timeout_ms)
-        time.sleep(2)
-        vicon.RunPipeline('baio_FilterMdlSave', macro_path, timeout_ms)
+def process_session(subject_path, walk_only=True):
 
-
-        # check history file
-        #<OperationSubType name="Label" notes="">
-        #<Parameters>
-        #  <Param header="0" name="Date" value="2026-Nov-04 18:27:12"/>
-        #  <Param header="1" name="Frame Range" value=""/>
-        #  <Param header="0" name="First Frame" value="1"/>
-        #  <Param header="0" name="Last Frame" value="1752"/>
-        #  <Param header="1" name="Labeling" value=""/>
-        #  <Param header="0" name="Label Completeness Entrance Threshold" value="0.84999999999999998"/>
-        #  <Param header="0" name="Label Completeness Exit Threshold" value="0.59999999999999998"/>
-        #  <Param header="0" name="Booting Versus Tracking" value="0.5"/>
-        #  <Param header="0" name="Tracking Quality" value="0"/>
-        #  <Param header="0" name="Smoothing Factor" value="1"/>
-        #  <Param header="0" name="Single pass" value="No"/>
-        #</Parameters>
-        #</OperationSubType>
-
-        # failed = check_pipeline_failure(path=file)
-        enf_data['TRIAL_INFO']['NOTES'] =successful
-        enf_reader.write_enf(enf_data, enf_file.as_posix())
-        # Pauses the script for 2 seconds
-        time.sleep(2)
-        # close file
-        vicon.CloseTrial(timeout_ms)
-        # Pauses the script for 2 seconds
-        time.sleep(2)
-        
+    # process static
+    if not process_static(session_path=subject_path):
+        return False
+    # process walk
+    walk_file = sorted([x for x in subject_path.glob('*Walk*.x1d')])
+    if len(walk_file) == 0:
+        update_subject_enf(path=subject_path, note='Error:No walking trial')
+        return False
+    # process all trial
+    walk_feedback = process_trial(file_path=walk_file[-1])
+    # apply tibia rotation
+    #   TODO
+    # process other files
+    if not walk_only:
+        files = [x for x in subject_path.glob('*/*(W|w)alk*.x1d')]
+        for file in files:
+            if file.with_suffix('').name.startswith('._'):
+                continue
+            process_trial(file_path=file)
+    # update enf subject file
+    update_subject_enf(path=subject_path, note='Done:Walking done')
     time.sleep(10)
+
+if __name__ == '__main__':
+
+    for subject_path in Path('C:/vicontest/SSCData').iterdir():
+        if not subject_path.is_dir():
+            continue
+        for session_path in subject_path.iterdir():
+            if not session_path.is_dir():
+                continue
+            process_session(session_path)
