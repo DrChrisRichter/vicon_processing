@@ -309,7 +309,7 @@ def extract_static_marker_reference(vicon_api, file_path=None):
 
         valid_frames = [pos for pos in trajectory if not np.all(pos == 0)]
         if len(valid_frames) > 0:
-            static_reference[marker_name] = np.mean(valid_frames, axis=0)
+            static_reference[marker_name] = np.nanmean(valid_frames, axis=0)
 
     print(f"Extracted {len(static_reference)} reference markers from static trial.")
     return static_reference
@@ -352,6 +352,9 @@ def reconstruct_missing_marker_from_static(vicon, subject_name, target_marker, s
         return False
 
     target_static_pos = static_ref_poses[target_marker]
+    if any(np.isnan(target_static_pos)):
+        print(f"  > Warning: Target marker: '{target_marker}' contains nan.")
+        return False
     active_donors_list = list(dynamic_donors.keys())
     A_pts_static = np.array([static_ref_poses[d] for d in active_donors_list])
 
@@ -406,6 +409,7 @@ def reconstruct_missing_marker_from_static(vicon, subject_name, target_marker, s
 # ---------------------------------------------------------
 
 def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
+
     print(f"--- Processing Cluster: {cluster_name} ---")
     primary_markers = config['primary']
     emergency_markers = config['emergency']
@@ -444,10 +448,6 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
     all_gaps = []
     for m in all_markers:
         for g in get_gaps(track_data[m]['e']):
-            if g.get('start') == 0:
-                continue
-            if g.get('end') == total_frames - 1:
-                continue
             all_gaps.append({'marker': m, 'start': g['start'], 'end': g['end'], 'length': g['length']})
 
     while all_gaps:
@@ -529,6 +529,10 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
     print(f"  > Running final Spline pass for {cluster_name}...")
     unfilled_gaps = list()
     for gap in all_gaps:
+        if gap.get('start') == 0:
+            continue
+        if gap.get('end') == total_frames - 1:
+            continue
         if gap.get('length') < 25:
             m = gap.get('marker')
             apply_spline_fill(track_data[m], gap)
@@ -545,6 +549,7 @@ def clean_cluster(vicon, subject, cluster_name, config, static_ref_poses):
 
     if len(unfilled_gaps) > 0:
         return False
+
     return True
 
 
@@ -564,10 +569,7 @@ if __name__ == "__main__":
 
         # Sequentially clean all defined segments
         for segment_name, config in SEGMENTS.items():
-            try:
-                clean_cluster(vicon, subject, segment_name, config, static_ref_poses)
-            except:
-                hu = 5
+            clean_cluster(vicon, subject, segment_name, config, static_ref_poses)
 
         print("Pipeline Execution Complete.")
 

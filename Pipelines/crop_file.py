@@ -1,4 +1,4 @@
-
+import time
 import numpy as np
 from viconnexusapi import ViconNexus
 
@@ -29,31 +29,35 @@ def crop_trial_by_marker_completeness(frame_buffer=3):
     subject = subjects[0]
 
     start_frame, end_frame = 0, np.inf
-    _, file_name = vicon.GetTrialName()
-    if 'walk' in file_name.lower():
-        for marker in MARKERS:
-            _, _, _, e = vicon.GetTrajectory(subject, marker)
-            e = np.array(e)
-            # Determine start and end boundaries with safety buffer
-            raw_start = int(np.where(e)[0][0] + 1)
-            raw_end = int(np.where(~e[raw_start:])[0][0] - 1)
-            if raw_start > start_frame:
-                start_frame = raw_start
-            if raw_end < end_frame:
-                end_frame = raw_end
-    else:
-        for marker in MARKERS:
-            _, _, _, e = vicon.GetTrajectory(subject, marker)
-            # Determine start and end boundaries with safety buffer
-            raw_start = int(np.where(e)[0][0] + 1)
-            raw_end = int(np.where(e)[0][-1] - 1)
-            if raw_start > start_frame:
-                start_frame = raw_start
-            if raw_end < end_frame:
-                end_frame = raw_end
+    for marker in MARKERS:
+        _, _, _, e = vicon.GetTrajectory(subject, marker)
+        # Determine start and end boundaries with safety buffer
+        raw_start = int(np.where(e)[0][0] + 1)
+        raw_end = int(np.where(e)[0][-1] - 1)
+
+        if raw_start > start_frame:
+            start_frame = raw_start
+        if raw_end < end_frame:
+            end_frame = raw_end
 
     print(f"Auto-Crop Range Detected:")
     print(f"  > Raw Valid Window: Frame {start_frame} to {end_frame}")
+
+    # get events
+    try:
+        fps = vicon.GetFrameRate()
+        ff = vicon.GetEvents(subject, 'General', 'Start')[0][0] - (fps * .5)
+        lf = vicon.GetEvents(subject, 'General', 'End')[0][-1] + (fps * .5)
+
+        ff = ff if ff > 0 else 0
+        lf = lf if lf < vicon.GetFrameCount() else vicon.GetFrameCount()
+
+        if ff > start_frame:
+            start_frame = int(ff)
+        if lf < end_frame:
+            end_frame = int(lf)
+    except IndexError:
+        pass
 
     # Apply Region of Interest to Nexus
     try:

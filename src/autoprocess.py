@@ -1,65 +1,97 @@
 from pathlib import Path
 import time
+import os
 
 from src import enf_reader
-from Pipelines import gap_fill_pipeline
 from viconnexusapi import ViconNexus
 
 # 1. Initialize the connection to the running Vicon Nexus application
 vicon = ViconNexus.ViconNexus()
 
 # Option 2: Forward slashes everywhere (Windows Python understands this perfectly)
-SUCCESS_KEY = 'baio:ProcessedV2.012'
+SUCCESS_KEY = 'V2.022'
 TIMEOUT = 600000
 MACRO_PATH = ""
 
-def process_static(session_path):
-
-    try:
-        static_path = [
-            x for x in session_path.iterdir()
-            if 'static' in x.name.lower()
-               and 'pose' not in x.name.lower()
-               and x.name.endswith('.x1d')
-        ][-1]
-    except IndexError:
-        print(f'{subject_path}: No static data')
-        return False
+def static_pig_cgm(static_path):
 
     # model static file
     print(f"{static_path.with_suffix('')} > Running static pipeline...")
     # check enf if force plate are activated
     enf_file = sorted(list(static_path.parent.glob(f"{static_path.with_suffix('').name}*.enf")))[-1]
     enf_data = enf_reader.read_enf(enf_file.as_posix())
+    # check if file should be processed
     if 'NOTES' in enf_data['TRIAL_INFO']:
-        if enf_data['TRIAL_INFO']['NOTES'] != SUCCESS_KEY:
+        if SUCCESS_KEY + ';PiG,CGM' in enf_data['TRIAL_INFO']['NOTES']:
             return True
 
     vicon.OpenTrial(str(static_path.with_suffix('')), TIMEOUT)
     time.sleep(2)
-    vicon.RunPipeline('baio_Static', "", TIMEOUT)
+    vicon.RunPipeline('vicon_Static', MACRO_PATH, TIMEOUT)
+    time.sleep(2)
+    pig = vicon.GetModelOutput(subject, 'PEL')
+    cgm = vicon.GetModelOutput(subject, 'PELVIS_CGM')
     time.sleep(2)
     vicon.CloseTrial(TIMEOUT)
     time.sleep(2)
-    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY
-    enf_reader.write_enf(enf_data, enf_file.as_posix())
+    if pig == ([], []) or cgm == ([], []):
+        enf_data['TRIAL_INFO']['NOTES'] = 'ERROR'
+        enf_reader.write_enf(enf_data, enf_file.as_posix())
+        return False
 
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM'
+    enf_reader.write_enf(enf_data, enf_file.as_posix())
     return True
 
-def process_trial(file_path):
+def static_cgm_rot(static_path):
+
+    # model static file
+    print(f"{static_path.with_suffix('')} > Running static pipeline...")
+    # check enf if force plate are activated
+    enf_file = sorted(list(static_path.parent.glob(f"{static_path.with_suffix('').name}*.enf")))[-1]
+    enf_data = enf_reader.read_enf(enf_file.as_posix())
+    if enf_data['TRIAL_INFO']['NOTES'] == SUCCESS_KEY + ';PiG,CGM,CGM_ROT':
+        return True
+
+    vicon.OpenTrial(str(static_path.with_suffix('')), TIMEOUT)
+    time.sleep(2)
+    vicon.RunPipeline('vicon_RotateStatic', MACRO_PATH, TIMEOUT)
+    time.sleep(2)
+    l_rot_thigh = vicon.GetModelOutput(subject, 'LTHI_orig')
+    r_rot_thigh = vicon.GetModelOutput(subject, 'RTHI_orig')
+    time.sleep(2)
+    vicon.CloseTrial(TIMEOUT)
+    time.sleep(2)
+    if l_rot_thigh == ([], []) and r_rot_thigh == ([], []):
+        enf_data['TRIAL_INFO']['NOTES'] = 'ERROR during CGM_ROT'
+        enf_reader.write_enf(enf_data, enf_file.as_posix())
+        return False
+
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM,CGM_ROT'
+    enf_reader.write_enf(enf_data, enf_file.as_posix())
+    return True
+
+def dynamic_pig_cgm(file_path: Path):
 
     # check enf if force plate are activated
     enf_file = sorted(list(file_path.parent.glob(f"{file_path.with_suffix('').name}*.enf")))[-1]
     enf_data = enf_reader.read_enf(enf_file.as_posix())
     # check if file should be processed
     if 'NOTES' in enf_data['TRIAL_INFO']:
-        if enf_data['TRIAL_INFO']['NOTES'] == SUCCESS_KEY:
+        if SUCCESS_KEY + ';PiG,CGM' in enf_data['TRIAL_INFO']['NOTES']:
             return True
-    # check if c3d sould be labeled invalid
+    # delete c3d to make sure GRF is fully recovered
+    try:
+        os.remove(file_path.with_suffix('').as_posix() + '.c3d')
+    except FileNotFoundError:
+        pass
+    # check if c3d should be labeled invalid
     if 'DESCRIPTION' in enf_data['TRIAL_INFO']:
         if enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS']:
             return True
         elif 'PC' in enf_data['TRIAL_INFO']['DESCRIPTION']:
+            return True
+        elif 'mm' in enf_data['TRIAL_INFO']['DESCRIPTION'].lower():
             return True
     # set FPs
     if 'FP1' not in enf_data['TRIAL_INFO'] or 'FP2' not in enf_data['TRIAL_INFO']:
@@ -72,28 +104,78 @@ def process_trial(file_path):
             enf_data['TRIAL_INFO']['FP1'] = 'Auto'
             enf_data['TRIAL_INFO']['FP2'] = 'Auto'
             enf_reader.write_enf(enf_data, enf_file.as_posix())
+
     # Open the trial (Path, Timeout in milliseconds)
     vicon.OpenTrial(str(file_path.with_suffix('')), TIMEOUT)
     print(f"{file_path.with_suffix('')} > Running pipeline...")
     # 4. Call RunPipeline with all three arguments
-    vicon.SetTrialRegionOfInterest(1, vicon.GetFrameCount() - 1)
     time.sleep(2)
-    vicon.RunPipeline('baio_Reconstruct', MACRO_PATH, TIMEOUT)
-    time.sleep(2)
-    vicon.RunPipeline('baio_Label', MACRO_PATH, TIMEOUT)
-    time.sleep(2)
-    vicon.RunPipeline('baio_FillGaps', MACRO_PATH, TIMEOUT)
-    time.sleep(2)
-    vicon.RunPipeline('baio_FilterMdlSave', MACRO_PATH, TIMEOUT)
+    vicon.RunPipeline('baio_ReconstructAndMdl_1', MACRO_PATH, TIMEOUT)
+    time.sleep(1)
+    # check if CGM is in file
+    pig = vicon.GetModelOutput(subject, 'PEL')
+    cgm = vicon.GetModelOutput(subject, 'PELVIS_CGM')
+    if pig == ([], []) or cgm == ([], []):
+        enf_data['TRIAL_INFO']['NOTES'] = 'ERROR'
+        enf_reader.write_enf(enf_data, enf_file.as_posix())
+        vicon.CloseTrial(TIMEOUT)
+        return False
+    time.sleep(1)
+    vicon.RunPipeline('baio_ReconstructAndMdl_2', MACRO_PATH, TIMEOUT)
+    time.sleep(1)
     # update enf
-    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM'
     enf_reader.write_enf(enf_data, enf_file.as_posix())
     # Pauses the script for 2 seconds
-    time.sleep(2)
+    time.sleep(1)
     # close file
     vicon.CloseTrial(TIMEOUT)
     # Pauses the script for 2 seconds
+    time.sleep(1)
+    return True
+
+def dynamic_cgm_rot(file_path: Path):
+
+    # check enf if force plate are activated
+    enf_file = sorted(list(file_path.parent.glob(f"{file_path.with_suffix('').name}*.enf")))[-1]
+    enf_data = enf_reader.read_enf(enf_file.as_posix())
+    # check if file should be processed
+    if 'NOTES' in enf_data['TRIAL_INFO']:
+        if enf_data['TRIAL_INFO']['NOTES'] == SUCCESS_KEY + ';PiG,CGM,CGM_ROT':
+            return True
+    # check if c3d should be labeled invalid
+    if 'DESCRIPTION' in enf_data['TRIAL_INFO']:
+        if enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS']:
+            return True
+        elif 'PC' in enf_data['TRIAL_INFO']['DESCRIPTION']:
+            return True
+        elif 'mm' in enf_data['TRIAL_INFO']['DESCRIPTION'].lower():
+            return True
+    # Open the trial (Path, Timeout in milliseconds)
+    vicon.OpenTrial(str(file_path.with_suffix('')), TIMEOUT)
+    print(f"{file_path.with_suffix('')} > Running pipeline...")
+    # 4. Call RunPipeline with all three arguments
     time.sleep(2)
+    vicon.RunPipeline('vicon_RotatedMdl', MACRO_PATH, TIMEOUT)
+    time.sleep(1)
+    # check if CGM is in file
+    l_thi = vicon.GetModelOutput(subject, 'LTHI_orig')
+    r_thi = vicon.GetModelOutput(subject, 'RTHI_orig')
+    cgm = vicon.GetModelOutput(subject, 'PELVIS_CGM_ROT')
+    if l_thi == ([], []) or r_thi == ([], []) or cgm == ([], []):
+        enf_data['TRIAL_INFO']['NOTES'] = 'ERROR'
+        enf_reader.write_enf(enf_data, enf_file.as_posix())
+        return False
+    time.sleep(1)
+    # update enf
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM;CGM_ROT'
+    enf_reader.write_enf(enf_data, enf_file.as_posix())
+    # Pauses the script for 2 seconds
+    time.sleep(1)
+    # close file
+    vicon.CloseTrial(TIMEOUT)
+    # Pauses the script for 2 seconds
+    time.sleep(1)
     return True
 
 def update_subject_enf(path, note=None):
@@ -103,36 +185,85 @@ def update_subject_enf(path, note=None):
     enf_data['SUBJECT_INFO']['NOTES'] = note
     enf_reader.write_enf(enf_data, enf_file.as_posix())
 
-def process_session(subject_path, walk_only=True):
+def process_session(subject_path):
 
+    # --------------
     # process static
-    if not process_static(session_path=subject_path):
+    # --------------
+    static_files = sorted(
+        x for x in subject_path.iterdir() if 'static' in x.name.lower() and x.suffix.lower() == '.x1d')
+    if len(static_files) == 0:
+        update_subject_enf(path=subject_path, note='Error:No Static Trial')
         return False
-    # process walk
-    walk_file = sorted([x for x in subject_path.glob('*Walk*.x1d')])
-    if len(walk_file) == 0:
-        update_subject_enf(path=subject_path, note='Error:No walking trial')
+    static_file = static_files[-1]
+    success = static_pig_cgm(static_path=static_file)
+    if not success:
+        update_subject_enf(path=subject_path, note='Error:In Static File Processing')
         return False
-    # process all trial
-    walk_feedback = process_trial(file_path=walk_file[-1])
-    # apply tibia rotation
-    #   TODO
-    # process other files
-    if not walk_only:
-        files = [x for x in subject_path.glob('*/*(W|w)alk*.x1d')]
-        for file in files:
-            if file.with_suffix('').name.startswith('._'):
-                continue
-            process_trial(file_path=file)
+
+    # --------------
+    # process all other trials
+    # --------------
+    files = sorted(
+        x for x in subject_path.iterdir()
+        if 'static' not in x.name.lower() and 'walk' not in x.name.lower()
+        and not x.with_suffix('').name.startswith('._')
+        and x.suffix.lower() == '.x1d'
+    )
+    for file in files:
+        dynamic_pig_cgm(file_path=file)
+
+    # --------------
+    # re-process static anc walk with rotation
+    # --------------
+    walk_files = sorted(
+        x for x in subject_path.iterdir() if 'walk' in x.name.lower() and x.suffix.lower() == '.x1d')
+    if len(walk_files) == 0:
+        update_subject_enf(path=subject_path, note=SUCCESS_KEY + 'PiG,CGM')
+        print('done')
+        return True
+
+    walk_file = walk_files[0]
+    dynamic_pig_cgm(file_path=walk_file)
+    axis_error = sorted(list(walk_file.parent.glob(f"{walk_file.with_suffix('').name}*.enf")))[-1]
+    axis_error = enf_reader.read_enf(axis_error.as_posix())
+    axis_error = axis_error['TRIAL_INFO']['DESCRIPTION']
+    if 'L' not in axis_error or ';R' not in axis_error:
+        update_subject_enf(path=subject_path, note='Error: no axis error')
+        return False
+
+    # --------------
+    # re-process static anc walk with rotation
+    # --------------
+    if not static_cgm_rot(static_file):
+        update_subject_enf(path=subject_path, note='Error: static CGM_ROT')
+        return False
+    for file in files:
+        dynamic_cgm_rot(file_path=file)
+    dynamic_cgm_rot(file_path=walk_file)
+
     # update enf subject file
-    update_subject_enf(path=subject_path, note='Done:Walking done')
-    time.sleep(10)
+    update_subject_enf(path=subject_path, note=SUCCESS_KEY + ';PiG,CGM,CGM_ROT')
+    time.sleep(5)
+    print('dne')
 
 if __name__ == '__main__':
 
-    for subject_path in Path('C:/vicontest/SSCData').iterdir():
-        if not subject_path.is_dir():
-            continue
+    subject = 'BS 240799 T2'
+
+    if subject is None:
+
+        for subject_path in Path('C:/vicontest/SSCData').iterdir():
+            if not subject_path.is_dir():
+                continue
+            for session_path in subject_path.iterdir():
+                if not session_path.is_dir():
+                    continue
+                process_session(session_path)
+
+    else:
+
+        subject_path = Path(f'C:/vicontest/SSCData/{subject}')
         for session_path in subject_path.iterdir():
             if not session_path.is_dir():
                 continue

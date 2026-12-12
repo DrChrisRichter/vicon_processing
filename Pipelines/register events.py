@@ -69,8 +69,8 @@ def register_squat_events(vicon, subject, rep_duration: float=1):
 
     # 1. Extract Center of Mass Z-trajectory (or Pelvis / LASI proxy if COM output not modeled)
     # Attempt to pull modeled Center of Mass trajectory
-    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_CGM")
-    _, _, _, _, _, z, _, _, _ = positions_xyz
+    positions_xyz, e = vicon.GetModelOutput(subject, "CentreOfMass")
+    _, _, z = positions_xyz
     com_z = np.array(z)
 
     if com_z is None or len(com_z) == 0:
@@ -115,6 +115,8 @@ def register_cmj_events(vicon, subject, threshold_N=20.0):
     bw_N = mass * 9.81
 
     # 1. Flight Phase (Toe-off & Impact)
+    fz_signal = np.array(fz_signal)
+    fz_signal[fz_signal == 0] = np.nan
     flight_idx = np.where(fz_signal < threshold_N)[0]
     if len(flight_idx) == 0:
         print("Warning: No flight phase detected for DLCMJ.")
@@ -204,8 +206,8 @@ def register_decel_events(vicon, subject, threshold_N=20.0):
     toe_off = np.where(fz_signal[ref_frame:] < threshold_N)[0][0] + ref_frame
 
     # Attempt to pull modeled Center of Mass trajectory
-    positions_xyz, e = vicon.GetModelOutput(subject, "PELVIS_CGM")
-    _, _, _, _, _, z, _, _, _ = positions_xyz
+    positions_xyz, e = vicon.GetModelOutput(subject, "CentreOfMass")
+    _, _, z = positions_xyz
     com = np.array(z)
     com[com==0] = np.nan
     pushoff = np.nanargmax(com)
@@ -271,7 +273,7 @@ def register_walk_events(vicon, subject, threshold_N=20.0):
         ff = np.where(np.array(e[first_frame:]) == False)[0][0] + first_frame
         if ff < do_not_use_start:
             do_not_use_start = ff
-        lf = np.where(np.array(e) == False)[0][-1] + 10
+        lf = np.where(np.array(e[:last_frame]) == False)[0][-1] + 1
         if lf > do_not_use_end:
             do_not_use_end = lf
 
@@ -280,8 +282,8 @@ def register_walk_events(vicon, subject, threshold_N=20.0):
             'start': first_frame,
             'end': last_frame,
             'others': {
-                'toe_off': do_not_use_start,
-                'impact': do_not_use_end,
+                'end_part1': do_not_use_start,
+                'start_part2': do_not_use_end,
             }
         }
     }
