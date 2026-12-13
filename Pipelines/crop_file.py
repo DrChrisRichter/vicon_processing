@@ -47,15 +47,15 @@ def crop_trial_by_marker_completeness(frame_buffer=3):
     try:
         fps = vicon.GetFrameRate()
         ff = vicon.GetEvents(subject, 'General', 'Start')[0][0] - (fps * .5)
-        lf = vicon.GetEvents(subject, 'General', 'End')[0][-1] + (fps * .5)
+        #lf = vicon.GetEvents(subject, 'General', 'End')[0][-1] + (fps * .5)
 
         ff = ff if ff > 0 else 0
-        lf = lf if lf < vicon.GetFrameCount() else vicon.GetFrameCount()
+        #lf = lf if lf < vicon.GetFrameCount() else vicon.GetFrameCount()
 
         if ff > start_frame:
             start_frame = int(ff)
-        if lf < end_frame:
-            end_frame = int(lf)
+        #if lf < end_frame:
+        #    end_frame = int(lf)
     except IndexError:
         pass
 

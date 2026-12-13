@@ -127,6 +127,7 @@ def rotate_thigh_marker_sdk():
     walk_enf = sorted(list(Path(file_path).glob(f"Walk*.enf")))[-1]
     walk_enf = _read_enf(walk_enf.as_posix())
     note = walk_enf['TRIAL_INFO']['DESCRIPTION']
+    assert 'L' in note and 'R' in note, f'No axis error stored (DESCRIPTION:{note})'
     axis_error = {x[0]: float(x[1:]) for x in note.split(';')}
 
     for side, value in axis_error.items():

@@ -98,7 +98,7 @@ def get_error():
     file_path = Path(file_path, file_name)
     enf_file = sorted(list(file_path.parent.glob(f"{file_path.name}*.enf")))[-1]
     enf_data = read_enf(enf_file.as_posix())
-    enf_data['TRIAL_INFO']['DESCRIPTION'] = f'L={l_axis_error:.3};R={r_axis_error:.3f}'
+    enf_data['TRIAL_INFO']['DESCRIPTION'] = f'L{l_axis_error:.3};R{r_axis_error:.3f}'
     write_enf(enf_data, enf_file.as_posix())
     print(f'knee axis error: L={l_axis_error:.3};R={r_axis_error:.3f}')
 

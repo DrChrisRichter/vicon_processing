@@ -9,26 +9,26 @@ from viconnexusapi import ViconNexus
 vicon = ViconNexus.ViconNexus()
 
 # Option 2: Forward slashes everywhere (Windows Python understands this perfectly)
-SUCCESS_KEY = 'V2.022'
+SUCCESS_KEY = 'V2.023'
 TIMEOUT = 600000
 MACRO_PATH = ""
 
 def static_pig_cgm(static_path):
 
     # model static file
-    print(f"{static_path.with_suffix('')} > Running static pipeline...")
+    print(f"{static_path.with_suffix('')} > Running static PiG, CGM...")
     # check enf if force plate are activated
     enf_file = sorted(list(static_path.parent.glob(f"{static_path.with_suffix('').name}*.enf")))[-1]
     enf_data = enf_reader.read_enf(enf_file.as_posix())
     # check if file should be processed
     if 'NOTES' in enf_data['TRIAL_INFO']:
-        if SUCCESS_KEY + ';PiG,CGM' in enf_data['TRIAL_INFO']['NOTES']:
+        if enf_data['TRIAL_INFO']['NOTES'] == SUCCESS_KEY + ';PiG,CGM':
             return True
-
     vicon.OpenTrial(str(static_path.with_suffix('')), TIMEOUT)
     time.sleep(2)
     vicon.RunPipeline('vicon_Static', MACRO_PATH, TIMEOUT)
     time.sleep(2)
+    subject = vicon.GetSubjectNames()[0]
     pig = vicon.GetModelOutput(subject, 'PEL')
     cgm = vicon.GetModelOutput(subject, 'PELVIS_CGM')
     time.sleep(2)
@@ -46,7 +46,7 @@ def static_pig_cgm(static_path):
 def static_cgm_rot(static_path):
 
     # model static file
-    print(f"{static_path.with_suffix('')} > Running static pipeline...")
+    print(f"{static_path.with_suffix('')} > Running static CGM_ROT...")
     # check enf if force plate are activated
     enf_file = sorted(list(static_path.parent.glob(f"{static_path.with_suffix('').name}*.enf")))[-1]
     enf_data = enf_reader.read_enf(enf_file.as_posix())
@@ -57,6 +57,7 @@ def static_cgm_rot(static_path):
     time.sleep(2)
     vicon.RunPipeline('vicon_RotateStatic', MACRO_PATH, TIMEOUT)
     time.sleep(2)
+    subject = vicon.GetSubjectNames()[0]
     l_rot_thigh = vicon.GetModelOutput(subject, 'LTHI_orig')
     r_rot_thigh = vicon.GetModelOutput(subject, 'RTHI_orig')
     time.sleep(2)
@@ -87,7 +88,7 @@ def dynamic_pig_cgm(file_path: Path):
         pass
     # check if c3d should be labeled invalid
     if 'DESCRIPTION' in enf_data['TRIAL_INFO']:
-        if enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS']:
+        if enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS', 'DC', 'PC']:
             return True
         elif 'PC' in enf_data['TRIAL_INFO']['DESCRIPTION']:
             return True
@@ -107,12 +108,13 @@ def dynamic_pig_cgm(file_path: Path):
 
     # Open the trial (Path, Timeout in milliseconds)
     vicon.OpenTrial(str(file_path.with_suffix('')), TIMEOUT)
-    print(f"{file_path.with_suffix('')} > Running pipeline...")
+    print(f"{file_path.with_suffix('')} > Running PiG, CGM ...")
     # 4. Call RunPipeline with all three arguments
     time.sleep(2)
     vicon.RunPipeline('baio_ReconstructAndMdl_1', MACRO_PATH, TIMEOUT)
     time.sleep(1)
     # check if CGM is in file
+    subject = vicon.GetSubjectNames()[0]
     pig = vicon.GetModelOutput(subject, 'PEL')
     cgm = vicon.GetModelOutput(subject, 'PELVIS_CGM')
     if pig == ([], []) or cgm == ([], []):
@@ -124,6 +126,7 @@ def dynamic_pig_cgm(file_path: Path):
     vicon.RunPipeline('baio_ReconstructAndMdl_2', MACRO_PATH, TIMEOUT)
     time.sleep(1)
     # update enf
+    enf_data = enf_reader.read_enf(enf_file.as_posix())
     enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM'
     enf_reader.write_enf(enf_data, enf_file.as_posix())
     # Pauses the script for 2 seconds
@@ -143,6 +146,8 @@ def dynamic_cgm_rot(file_path: Path):
     if 'NOTES' in enf_data['TRIAL_INFO']:
         if enf_data['TRIAL_INFO']['NOTES'] == SUCCESS_KEY + ';PiG,CGM,CGM_ROT':
             return True
+        if enf_data['TRIAL_INFO']['NOTES'].upper() == 'ERROR':
+            return True
     # check if c3d should be labeled invalid
     if 'DESCRIPTION' in enf_data['TRIAL_INFO']:
         if enf_data['TRIAL_INFO']['DESCRIPTION'] in ['NS']:
@@ -153,12 +158,13 @@ def dynamic_cgm_rot(file_path: Path):
             return True
     # Open the trial (Path, Timeout in milliseconds)
     vicon.OpenTrial(str(file_path.with_suffix('')), TIMEOUT)
-    print(f"{file_path.with_suffix('')} > Running pipeline...")
+    print(f"{file_path.with_suffix('')} > Running: CGM_ROT ...")
     # 4. Call RunPipeline with all three arguments
     time.sleep(2)
     vicon.RunPipeline('vicon_RotatedMdl', MACRO_PATH, TIMEOUT)
     time.sleep(1)
     # check if CGM is in file
+    subject = vicon.GetSubjectNames()[0]
     l_thi = vicon.GetModelOutput(subject, 'LTHI_orig')
     r_thi = vicon.GetModelOutput(subject, 'RTHI_orig')
     cgm = vicon.GetModelOutput(subject, 'PELVIS_CGM_ROT')
@@ -168,7 +174,7 @@ def dynamic_cgm_rot(file_path: Path):
         return False
     time.sleep(1)
     # update enf
-    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM;CGM_ROT'
+    enf_data['TRIAL_INFO']['NOTES'] = SUCCESS_KEY + ';PiG,CGM,CGM_ROT'
     enf_reader.write_enf(enf_data, enf_file.as_posix())
     # Pauses the script for 2 seconds
     time.sleep(1)
@@ -186,6 +192,13 @@ def update_subject_enf(path, note=None):
     enf_reader.write_enf(enf_data, enf_file.as_posix())
 
 def process_session(subject_path):
+
+    walk_files = sorted(
+        x for x in subject_path.iterdir() if 'walk' in x.name.lower() and x.suffix.lower() == '.x1d')
+    if len(walk_files) == 0:
+        update_subject_enf(path=subject_path, note='')
+        print('no walk files')
+        return True
 
     # --------------
     # process static
@@ -245,25 +258,35 @@ def process_session(subject_path):
     # update enf subject file
     update_subject_enf(path=subject_path, note=SUCCESS_KEY + ';PiG,CGM,CGM_ROT')
     time.sleep(5)
-    print('dne')
+    print('subject done')
+    return True
 
 if __name__ == '__main__':
 
-    subject = 'BS 240799 T2'
+    batch_processing = True
+    if batch_processing:
 
-    if subject is None:
-
-        for subject_path in Path('C:/vicontest/SSCData').iterdir():
+        start_processing = False
+        vicon_path = Path(f'C:/vicontest/SSCData')
+        for subject_path in vicon_path.iterdir():
             if not subject_path.is_dir():
+                continue
+            if 'DC 367876 T2' == subject_path.name:
+                start_processing = True
+            if not start_processing:
                 continue
             for session_path in subject_path.iterdir():
                 if not session_path.is_dir():
                     continue
+                t0 = time.time()
                 process_session(session_path)
+                t1 = time.time()
+                print(f'>>> time taken: {round((t1-t0)/60, 2)}')
 
     else:
 
-        subject_path = Path(f'C:/vicontest/SSCData/{subject}')
+        subject_name = 'CM 371645 T2' #, 'COC 348745 T2'
+        subject_path = Path(f'C:/vicontest/SSCData/{subject_name}')
         for session_path in subject_path.iterdir():
             if not session_path.is_dir():
                 continue
