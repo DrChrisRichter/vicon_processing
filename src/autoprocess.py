@@ -271,7 +271,7 @@ if __name__ == '__main__':
         for subject_path in vicon_path.iterdir():
             if not subject_path.is_dir():
                 continue
-            if 'DC 367876 T2' == subject_path.name:
+            if 'HMcH 347027 T2 Restest II' == subject_path.name:
                 start_processing = True
             if not start_processing:
                 continue
@@ -285,7 +285,7 @@ if __name__ == '__main__':
 
     else:
 
-        subject_name = 'CM 371645 T2' #, 'COC 348745 T2'
+        subject_name = 'NP 263803 Contra T2' #, 'COC 348745 T2'
         subject_path = Path(f'C:/vicontest/SSCData/{subject_name}')
         for session_path in subject_path.iterdir():
             if not session_path.is_dir():

@@ -31,6 +31,7 @@ def crop_trial_by_marker_completeness(frame_buffer=3):
     start_frame, end_frame = 0, np.inf
     for marker in MARKERS:
         _, _, _, e = vicon.GetTrajectory(subject, marker)
+        assert any(e), 'missing marker: {}'.format(marker)
         # Determine start and end boundaries with safety buffer
         raw_start = int(np.where(e)[0][0] + 1)
         raw_end = int(np.where(e)[0][-1] - 1)
