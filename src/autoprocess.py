@@ -9,7 +9,7 @@ from viconnexusapi import ViconNexus
 vicon = ViconNexus.ViconNexus()
 
 # Option 2: Forward slashes everywhere (Windows Python understands this perfectly)
-SUCCESS_KEY = 'V2.023'
+SUCCESS_KEY = 'V2.024'
 TIMEOUT = 600000
 MACRO_PATH = ""
 
@@ -230,13 +230,14 @@ def process_session(subject_path):
     # re-process static anc walk with rotation
     # --------------
     walk_files = sorted(
-        x for x in subject_path.iterdir() if 'walk' in x.name.lower() and x.suffix.lower() == '.x1d')
+        x for x in subject_path.iterdir() if 'walk' in x.name.lower() and x.suffix.lower() == '.x1d'
+        and not x.with_suffix('').name.startswith('._'))
     if len(walk_files) == 0:
         update_subject_enf(path=subject_path, note=SUCCESS_KEY + 'PiG,CGM')
         print('done')
         return True
 
-    walk_file = walk_files[0]
+    walk_file = walk_files[-1]
     dynamic_pig_cgm(file_path=walk_file)
     axis_error = sorted(list(walk_file.parent.glob(f"{walk_file.with_suffix('').name}*.enf")))[-1]
     axis_error = enf_reader.read_enf(axis_error.as_posix())
@@ -271,7 +272,7 @@ if __name__ == '__main__':
         for subject_path in vicon_path.iterdir():
             if not subject_path.is_dir():
                 continue
-            if 'HMcH 347027 T2 Restest II' == subject_path.name:
+            if 'MNO 298618 Revision T2 Retest' == subject_path.name:
                 start_processing = True
             if not start_processing:
                 continue
@@ -279,9 +280,13 @@ if __name__ == '__main__':
                 if not session_path.is_dir():
                     continue
                 t0 = time.time()
-                process_session(session_path)
-                t1 = time.time()
-                print(f'>>> time taken: {round((t1-t0)/60, 2)}')
+                try:
+                    process_session(session_path)
+                    t1 = time.time()
+                    print(f'>>> time taken: {round((t1 - t0) / 60, 2)}')
+                except:
+                    t1 = time.time()
+                    print(f'>>> ERROR')
 
     else:
 
